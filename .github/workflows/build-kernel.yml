@@ -206,6 +206,19 @@ jobs:
           exit 1
         fi
 
+    - name: Fix inline-sem-static em keyslot-manager.h e blk-crypto.h
+      run: |
+        cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
+        # Erro "inlining failed in call to always_inline ksm_flock: function body not available"
+        # Causa: GCC 10.3 nao aceita "inline" sem "static" em headers.
+        # Fix validado localmente pelo Rafael: remover a palavra "inline" das declaracoes.
+        for F in include/linux/keyslot-manager.h include/linux/blk-crypto.h block/keyslot-manager.c block/blk-crypto.c; do
+          if [ -f "$F" ]; then
+            sed -i 's|^inline void |void |; s|^inline int |int |' "$F"
+            echo "patched: $F"
+          fi
+        done
+
     - name: Setup Configuration for Kernel
       run: |
         cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
