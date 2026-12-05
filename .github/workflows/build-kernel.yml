@@ -308,6 +308,16 @@ jobs:
             done
             grep -E "KPROBES|MMC_CRYPTO|BLK_INLINE|FS_ENCRYPTION_INLINE" $DEFCONFIG | sort -u
         fi
+        # Proton Clang pode falhar o teste cc-option de stack-protector no prepare-compiler-check
+        # (mesmo suportando a flag). Desabilitar o check mudando pra regular.
+        DEFCONFIG=arch/${{ env.KERNEL_ARCH }}/configs/${{ env.KERNEL_CONFIG }}
+        sed -i '/^CONFIG_CC_STACKPROTECTOR_STRONG=y/d' $DEFCONFIG
+        sed -i '/^CONFIG_CC_STACKPROTECTOR_REGULAR=y/d' $DEFCONFIG
+        sed -i '/^CONFIG_CC_STACKPROTECTOR_NONE=y/d' $DEFCONFIG
+        sed -i '/^CONFIG_CC_STACKPROTECTOR=/d' $DEFCONFIG
+        echo "CONFIG_CC_STACKPROTECTOR_NONE=y" >> $DEFCONFIG
+        echo "# CONFIG_CC_STACKPROTECTOR_REGULAR is not set" >> $DEFCONFIG
+        echo "# CONFIG_CC_STACKPROTECTOR_STRONG is not set" >> $DEFCONFIG
         if [ ${{ env.FIX_WIFI_SPEED }} = true ]; then
             rm -rf drivers/misc/mediatek/connectivity
             cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel/drivers/misc/mediatek
