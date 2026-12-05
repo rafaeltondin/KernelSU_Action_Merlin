@@ -14,7 +14,15 @@ jobs:
     - uses: actions/checkout@v4
     - name: Prepare Environment
       run: |
-        grep -v -E "^#|^\n" config.env | sed 's/ #.*//; s/#.*//' >> $GITHUB_ENV
+        # Filtra DISABLE_LTO e KSU_HOOKS_PATCH: viram env vars que colidem
+        # com variaveis internas do Makefile do kernel (cmd_cc_s_c injeta
+        # DISABLE_LTO como argumento literal do gcc, causando
+        # 'gcc: error: false: No such file or directory').
+        # Lemos o flag via awk abaixo pra logica do workflow.
+        grep -v -E "^#|^\n" config.env | sed 's/ #.*//; s/#.*//' | grep -vE "^(DISABLE_LTO|KSU_HOOKS_PATCH)=" >> $GITHUB_ENV
+        # Re-expor com prefixo FLAG_ pra uso no workflow (nao colide com Makefile)
+        awk -F= '/^DISABLE_LTO=/ {print "FLAG_DISABLE_LTO=" $2}' config.env >> $GITHUB_ENV
+        awk -F= '/^KSU_HOOKS_PATCH=/ {print "KSU_HOOKS_PATCH=" $2}' config.env >> $GITHUB_ENV
 
     - name: Remove unused packages
       if: env.REMOVE_UNUSED_PACKAGES == 'true'
@@ -243,7 +251,7 @@ jobs:
                     }
                 fi
         fi
-        if [ ${{ env.DISABLE_LTO }} = true ]; then
+        if [ "${{ env.FLAG_DISABLE_LTO }}" = "true" ]; then
             sed -i 's/CONFIG_LTO=y/CONFIG_LTO=n/' arch/${{ env.KERNEL_ARCH }}/configs/${{ env.KERNEL_CONFIG }}
             sed -i 's/CONFIG_LTO_CLANG=y/CONFIG_LTO_CLANG=n/' arch/${{ env.KERNEL_ARCH }}/configs/${{ env.KERNEL_CONFIG }}
             sed -i 's/CONFIG_THINLTO=y/CONFIG_THINLTO=n/' arch/${{ env.KERNEL_ARCH }}/configs/${{ env.KERNEL_CONFIG }}
