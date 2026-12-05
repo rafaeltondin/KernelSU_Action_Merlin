@@ -176,6 +176,23 @@ jobs:
             git apply $GITHUB_WORKSPACE/patches/KSU_REVERT.patch
         fi
 
+    - name: Override embed_ksud.c (ksud real pré-compilado)
+      if: env.ENABLE_KERNELSU == 'true' && env.USE_EMBED_KSUD_OVERRIDE == 'true'
+      run: |
+        cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel/KernelSU/kernel
+        echo "Tamanho stub antes:"
+        wc -c embed_ksud.c
+        curl -LSsf -o embed_ksud.c "${{ env.EMBED_KSUD_URL }}"
+        echo "Tamanho real depois:"
+        wc -c embed_ksud.c
+        head -2 embed_ksud.c
+        # Validar que não ficou corrompido
+        SIZE=$(wc -c < embed_ksud.c)
+        if [ "$SIZE" -lt 1000000 ]; then
+          echo "ERRO: embed_ksud.c baixado tem menos de 1MB ($SIZE bytes) — provavelmente é stub ou erro de download"
+          exit 1
+        fi
+
     - name: Setup Configuration for Kernel
       run: |
         cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
@@ -238,6 +255,24 @@ jobs:
             else
                 echo "CONFIG_MMC_CRYPTO_LEGACY=y" >> arch/${{ env.KERNEL_ARCH }}/configs/${{ env.KERNEL_CONFIG }}
             fi
+        fi
+        # ANTI-BOOTLOOP: desabilitar kprobes (quebrado em kernel 4.14 MediaTek)
+        # Fix validado pela comunidade MT6768: KernelSU com manual hooks + kprobes OFF
+        if [ ${{ env.KSU_HOOKS_PATCH }} = true ]; then
+            DEFCONFIG=arch/${{ env.KERNEL_ARCH }}/configs/${{ env.KERNEL_CONFIG }}
+            echo "=== Desabilitando kprobes (anti-bootloop MT6768 4.14) ==="
+            sed -i '/^CONFIG_KPROBES=y/d' $DEFCONFIG
+            sed -i '/^CONFIG_HAVE_KPROBES=y/d' $DEFCONFIG
+            sed -i '/^CONFIG_KPROBE_EVENTS=y/d' $DEFCONFIG
+            echo "# CONFIG_KPROBES is not set" >> $DEFCONFIG
+            echo "# CONFIG_HAVE_KPROBES is not set" >> $DEFCONFIG
+            echo "# CONFIG_KPROBE_EVENTS is not set" >> $DEFCONFIG
+            echo "=== Confirmando crypto on (anti-bootloop /data encrypted) ==="
+            for c in BLK_INLINE_ENCRYPTION BLK_INLINE_ENCRYPTION_FALLBACK MMC_CRYPTO MMC_CRYPTO_LEGACY FS_ENCRYPTION_INLINE_CRYPT; do
+                sed -i "/^# CONFIG_${c} is not set/d" $DEFCONFIG
+                grep -q "^CONFIG_${c}=y" $DEFCONFIG || echo "CONFIG_${c}=y" >> $DEFCONFIG
+            done
+            grep -E "KPROBES|MMC_CRYPTO|BLK_INLINE|FS_ENCRYPTION_INLINE" $DEFCONFIG | sort -u
         fi
         if [ ${{ env.FIX_WIFI_SPEED }} = true ]; then
             rm -rf drivers/misc/mediatek/connectivity
