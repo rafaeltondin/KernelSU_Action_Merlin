@@ -324,8 +324,13 @@ jobs:
             fi
             export KBUILD_BUILD_HOST=Github-Action
             export KBUILD_BUILD_USER=$(echo ${{ github.actor }} | tr A-Z a-z)
-            make -j$(nproc --all) CC=gcc O=out ARCH=${{ env.KERNEL_ARCH }} ${{ env.EXTRA_CMDS }} ${{ env.KERNEL_CONFIG }}
-            make -j$(nproc --all) CC=gcc O=out ARCH=${{ env.KERNEL_ARCH }} ${{ env.EXTRA_CMDS }}
+            echo "=== GCC version ==="
+            ${{ env.CUSTOM_GCC_64_BIN }}-gcc --version | head -1
+            MAKE_CMD="make -j$(nproc --all) O=out ARCH=${{ env.KERNEL_ARCH }} ${{ env.EXTRA_CMDS }}"
+            echo "=== make defconfig ==="
+            $MAKE_CMD ${{ env.KERNEL_CONFIG }}
+            echo "=== make kernel ==="
+            $MAKE_CMD
         else
             export PATH=$GITHUB_WORKSPACE/kernel_workspace/clang/bin:$PATH
             export KBUILD_BUILD_HOST=Github-Action
