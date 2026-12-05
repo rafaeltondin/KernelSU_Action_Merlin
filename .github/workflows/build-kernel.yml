@@ -227,6 +227,19 @@ jobs:
         printf '0x00,\n' > "$FWDIR/fw_sample.i"
         ls -la "$FWDIR/fw_sample.i"
 
+    - name: Fix duplicate symbol em mtk-vcu (lld vs ld.bfd)
+      run: |
+        cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
+        # Makefile declara mtk_vcodec_mem.o duas vezes:
+        #   mtk-vcu-y += mtk_vcu.o mtk_vcodec_mem.o
+        #   obj-$(CONFIG_VIDEO_MEDIATEK_VCU) += mtk-vcu.o mtk_vcodec_mem.o
+        # ld.bfd ignora silenciosamente, mas ld.lld (usado quando LD=ld.lld) falha
+        # com "duplicate symbol: mtk_vcu_mem_init" etc. Fix: remover o segundo add.
+        MK=drivers/media/platform/mtk-vcu/Makefile
+        sed -i 's| += mtk-vcu.o mtk_vcodec_mem.o| += mtk-vcu.o|' $MK
+        echo "=== Makefile apos fix ==="
+        grep -n "mtk-vcu\|mtk_vcodec_mem" $MK
+
     - name: Setup Configuration for Kernel
       run: |
         cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
