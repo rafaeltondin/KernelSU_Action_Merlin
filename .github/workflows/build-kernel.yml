@@ -39,6 +39,11 @@ jobs:
         echo "DEVICE=$(echo ${{ env.KERNEL_CONFIG }} | sed 's!vendor/!!;s/_defconfig//;s/_user//;s/-perf//')" >> $GITHUB_ENV
         sudo apt-get update
         sudo apt-get install git ccache automake flex lzop bison gperf build-essential zip curl zlib1g-dev g++-multilib libxml2-utils bzip2 libbz2-dev libbz2-1.0 libghc-bzlib-dev squashfs-tools pngcrush schedtool dpkg-dev liblz4-tool make optipng maven libssl-dev pwgen libswitch-perl policycoreutils minicom libxml-sax-base-perl libxml-simple-perl bc libc6-dev-i386 lib32ncurses5-dev libx11-dev lib32z-dev libgl1-mesa-dev xsltproc unzip device-tree-compiler python2 python3 binutils-aarch64-linux-gnu
+        if [ "${{ env.USE_APT_GCC }}" = "true" ]; then
+            sudo apt-get install -y gcc-aarch64-linux-gnu g++-aarch64-linux-gnu gcc-arm-linux-gnueabi
+            aarch64-linux-gnu-gcc --version | head -1
+            arm-linux-gnueabi-gcc --version | head -1
+        fi
         mkdir -p $GITHUB_WORKSPACE/kernel_workspace
 
     - name: Download AOSP Clang
@@ -291,7 +296,18 @@ jobs:
     - name: Build kernel
       run: |
         cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
-        if [ ${{ env.ENABLE_GCC_AOSP }} = true ]; then
+        if [ "${{ env.USE_APT_GCC }}" = "true" ]; then
+            # GCC do apt (ubuntu-22.04 — aarch64-linux-gnu-gcc 11.x)
+            export KBUILD_BUILD_HOST=Github-Action
+            export KBUILD_BUILD_USER=$(echo ${{ github.actor }} | tr A-Z a-z)
+            echo "=== GCC version ==="
+            aarch64-linux-gnu-gcc --version | head -1
+            MAKE_CMD="make -j$(nproc --all) O=out ARCH=${{ env.KERNEL_ARCH }} ${{ env.EXTRA_CMDS }}"
+            echo "=== make defconfig ==="
+            $MAKE_CMD ${{ env.KERNEL_CONFIG }}
+            echo "=== make kernel ==="
+            $MAKE_CMD
+        elif [ ${{ env.ENABLE_GCC_AOSP }} = true ]; then
             # Caminho GCC AOSP (gcc-4.9 oficial do Android)
             export PATH=$GITHUB_WORKSPACE/kernel_workspace/gcc-64/bin:$GITHUB_WORKSPACE/kernel_workspace/gcc-32/bin:$PATH
             export KBUILD_BUILD_HOST=Github-Action
