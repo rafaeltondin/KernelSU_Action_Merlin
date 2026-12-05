@@ -219,6 +219,14 @@ jobs:
           fi
         done
 
+    - name: Fix fw_sample.i do focaltech_touch (arquivo stub ausente no fonte)
+      run: |
+        cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
+        FWDIR=drivers/input/touchscreen/mediatek/focaltech_touch/include/firmware
+        mkdir -p "$FWDIR"
+        printf '0x00,\n' > "$FWDIR/fw_sample.i"
+        ls -la "$FWDIR/fw_sample.i"
+
     - name: Setup Configuration for Kernel
       run: |
         cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
