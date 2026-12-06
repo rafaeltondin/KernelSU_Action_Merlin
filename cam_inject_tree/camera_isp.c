@@ -8660,7 +8660,7 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 			int ci_dev_idx = -1;
 			int ci_written = 0;
 
-			if (IonNode.dmaPort == _rrzo_) {
+			if (IonNode.dmaPort == _rrzo_ || IonNode.dmaPort == _imgo_) {
 				ci_dev_idx = (IonNode.devNode == ISP_CAM_A_IDX) ? 0 : 1;
 				ci_va = ion_map_kernel(pIon_client, handle);
 				if (IS_ERR_OR_NULL(ci_va)) {
@@ -8842,7 +8842,7 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 			 * unmap + ISP_ion_free_handle (ambos bloqueantes).
 			 */
 			cam_inject_va_to_unmap = NULL;
-			if (IonNode.dmaPort == _rrzo_) {
+			if (IonNode.dmaPort == _rrzo_ || IonNode.dmaPort == _imgo_) {
 				int dev_idx =
 				    (IonNode.devNode == ISP_CAM_A_IDX) ? 0 : 1;
 
