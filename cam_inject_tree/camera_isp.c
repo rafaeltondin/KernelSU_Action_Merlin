@@ -535,6 +535,7 @@ static unsigned int sec_on;
 #include <ion.h>
 #include <mtk/ion_drv.h>
 #include <mtk/mtk_ion.h>
+#include <ion_priv.h> /* struct ion_buffer definition (size field) */
 
 struct isp_imem_memory {
 	void *handle;
