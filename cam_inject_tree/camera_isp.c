@@ -7187,6 +7187,8 @@ static void ISP_ion_free_handle_by_module(unsigned int module)
 		unsigned int jump = i*_ion_keep_max_;
 
 		for (j = 0; j < _ion_keep_max_ ; j++) {
+			void *cam_inject_va_to_unmap = NULL;
+
 			spin_lock(&(ptbl->pLock[i]));
 			/* */
 			if (ptbl->pIonFd[jump + j] == 0) {
@@ -7201,22 +7203,24 @@ static void ISP_ion_free_handle_by_module(unsigned int module)
 			ptbl->pIonCt[jump + j] = 0;
 
 			/* CAM_INJECT: mesmo tratamento do ISP_ION_FREE —
-			 * invalidar VA/Size e idx antes de soltar o handle;
-			 * unmap a vmap para nao vazar vmalloc space.
+			 * invalidar VA/Size e idx antes de soltar o handle.
+			 *
+			 * Captura o old_va DENTRO do spinlock mas chama
+			 * ion_unmap_kernel FORA do spinlock (ele pega mutex
+			 * interno do ION — sleep while atomic = kernel panic).
 			 */
 			if (i == _rrzo_) {
 				int dev_idx =
 				    (module == ISP_CAM_A_IDX) ? 0 : 1;
-				void *old_va = G_WRDMA_IonVA[dev_idx][jump + j];
 
+				cam_inject_va_to_unmap =
+				    G_WRDMA_IonVA[dev_idx][jump + j];
 				WRITE_ONCE(G_WRDMA_IonVA[dev_idx][jump + j], NULL);
 				WRITE_ONCE(G_WRDMA_IonSize[dev_idx][jump + j], 0);
 				if (READ_ONCE(cam_inject_last_rrzo_idx[dev_idx]) ==
 				    (int)(jump + j))
 					WRITE_ONCE(cam_inject_last_rrzo_idx[dev_idx], -1);
 				smp_wmb();
-				if (old_va && pIon_client && p_IonHnd)
-					ion_unmap_kernel(pIon_client, p_IonHnd);
 			}
 			spin_unlock(&(ptbl->pLock[i]));
 			/* */
@@ -7226,6 +7230,8 @@ static void ISP_ion_free_handle_by_module(unsigned int module)
 					module, i, j, nFd, p_IonHnd);
 			}
 			/*can't in spin_lock*/
+			if (cam_inject_va_to_unmap && pIon_client && p_IonHnd)
+				ion_unmap_kernel(pIon_client, p_IonHnd);
 			ISP_ion_free_handle(pIon_client, p_IonHnd);
 		}
 	}
@@ -8711,6 +8717,7 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 		    sizeof(struct ISP_DEV_ION_NODE_STRUCT)) == 0) {
 			struct T_ION_TBL *ptbl = NULL;
 			unsigned int jump;
+			void *cam_inject_va_to_unmap = NULL;
 
 			if (!pIon_client) {
 				LOG_NOTICE("ion_free: invalid ion client!\n");
@@ -8810,23 +8817,30 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 			 * para memoria que o ION ja devolveu ao pool (lida
 			 * depois como lixo, ou pior: pagina reusada por outro
 			 * driver = escrita corrompe o outro).
+			 *
+			 * ion_unmap_kernel pega mutex interno do ION — NAO pode
+			 * rodar sob spin_lock (sleep while atomic). Capturamos
+			 * old_va aqui dentro do lock, soltamos o lock, dai sim
+			 * unmap + ISP_ion_free_handle (ambos bloqueantes).
 			 */
+			cam_inject_va_to_unmap = NULL;
 			if (IonNode.dmaPort == _rrzo_) {
 				int dev_idx =
 				    (IonNode.devNode == ISP_CAM_A_IDX) ? 0 : 1;
-				void *old_va = G_WRDMA_IonVA[dev_idx][jump + i];
 
+				cam_inject_va_to_unmap =
+				    G_WRDMA_IonVA[dev_idx][jump + i];
 				WRITE_ONCE(G_WRDMA_IonVA[dev_idx][jump + i], NULL);
 				WRITE_ONCE(G_WRDMA_IonSize[dev_idx][jump + i], 0);
 				if (READ_ONCE(cam_inject_last_rrzo_idx[dev_idx]) ==
 				    (int)(jump + i))
 					WRITE_ONCE(cam_inject_last_rrzo_idx[dev_idx], -1);
 				smp_wmb();
-				if (old_va && pIon_client && p_IonHnd)
-					ion_unmap_kernel(pIon_client, p_IonHnd);
 			}
 			spin_unlock(&(ptbl->pLock[IonNode.dmaPort]));
 			/* can't in spin_lock*/
+			if (cam_inject_va_to_unmap && pIon_client && p_IonHnd)
+				ion_unmap_kernel(pIon_client, p_IonHnd);
 			ISP_ion_free_handle(pIon_client, p_IonHnd);
 		} else {
 			LOG_NOTICE("[ion free]copy_from_user failed\n");
