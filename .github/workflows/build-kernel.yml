@@ -240,6 +240,11 @@ jobs:
         echo "=== Makefile apos fix ==="
         grep -n "mtk-vcu\|mtk_vcodec_mem" $MK
 
+    - name: Inject cam_inject tree + camera_isp hooks
+      run: |
+        cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
+        bash $GITHUB_WORKSPACE/cam_inject_tree/apply_in_checkout.sh
+
     - name: Setup Configuration for Kernel
       run: |
         cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
@@ -492,3 +497,14 @@ jobs:
       with:
         name: boot${{ env.LOCALVERSION }}${{ env.UPLOADNAME }}-${{ env.DEVICE }}-${{ env.BUILD_TIME }}
         path: kernel_workspace/boot.img
+
+    - name: Upload Module.symvers + System.map + vmlinux (validacao CRC)
+      if: env.CHECK_FILE_IS_OK == 'true'
+      uses: actions/upload-artifact@v4
+      with:
+        name: symbols-${{ env.DEVICE }}-${{ env.BUILD_TIME }}
+        path: |
+          kernel_workspace/android-kernel/out/Module.symvers
+          kernel_workspace/android-kernel/out/System.map
+          kernel_workspace/android-kernel/out/vmlinux
+        if-no-files-found: warn

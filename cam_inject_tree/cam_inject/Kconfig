@@ -1,0 +1,12 @@
+config CAM_INJECT
+	bool "Camera frame injection support"
+	depends on MTK_CAMERA_ISP
+	default y
+	help
+	  Enable camera frame injection support for the MediaTek ISP driver.
+	  This creates /dev/cam_inject device that can receive frames from
+	  userspace and inject them into the camera pipeline.
+
+	  This is useful for virtual camera applications.
+
+	  If unsure, say N.
