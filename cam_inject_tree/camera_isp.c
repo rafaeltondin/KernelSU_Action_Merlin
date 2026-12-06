@@ -7210,7 +7210,7 @@ static void ISP_ion_free_handle_by_module(unsigned int module)
 			 * ion_unmap_kernel FORA do spinlock (ele pega mutex
 			 * interno do ION — sleep while atomic = kernel panic).
 			 */
-			if (i == _rrzo_) {
+			if (i == _rrzo_ || i == _imgo_) {
 				int dev_idx =
 				    (module == ISP_CAM_A_IDX) ? 0 : 1;
 
