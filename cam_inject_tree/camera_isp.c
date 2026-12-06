@@ -7210,7 +7210,7 @@ static void ISP_ion_free_handle_by_module(unsigned int module)
 			 * ion_unmap_kernel FORA do spinlock (ele pega mutex
 			 * interno do ION — sleep while atomic = kernel panic).
 			 */
-			if (i == _rrzo_ || i == _imgo_) {
+			if (i == _dma_rrzo_ || i == _dma_imgo_) {
 				int dev_idx =
 				    (module == ISP_CAM_A_IDX) ? 0 : 1;
 
@@ -8660,8 +8660,8 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 			int ci_dev_idx = -1;
 			int ci_written = 0;
 
-			pr_info("cam_inject: ION_IMPORT dev=%d dmaPort=%d (rrzo=%d imgo=%d)\n", IonNode.devNode, IonNode.dmaPort, _rrzo_, _imgo_);
-			if (IonNode.dmaPort == _rrzo_ || IonNode.dmaPort == _imgo_) {
+			pr_info("cam_inject: ION_IMPORT dev=%d dmaPort=%d (_dma_rrzo_=%d _dma_imgo_=%d)\n", IonNode.devNode, IonNode.dmaPort, _dma_rrzo_, _dma_imgo_);
+			if (IonNode.dmaPort == _dma_rrzo_ || IonNode.dmaPort == _dma_imgo_) {
 				ci_dev_idx = (IonNode.devNode == ISP_CAM_A_IDX) ? 0 : 1;
 				ci_va = ion_map_kernel(pIon_client, handle);
 				if (IS_ERR_OR_NULL(ci_va)) {
@@ -8843,7 +8843,7 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 			 * unmap + ISP_ion_free_handle (ambos bloqueantes).
 			 */
 			cam_inject_va_to_unmap = NULL;
-			if (IonNode.dmaPort == _rrzo_ || IonNode.dmaPort == _imgo_) {
+			if (IonNode.dmaPort == _dma_rrzo_ || IonNode.dmaPort == _dma_imgo_) {
 				int dev_idx =
 				    (IonNode.devNode == ISP_CAM_A_IDX) ? 0 : 1;
 
