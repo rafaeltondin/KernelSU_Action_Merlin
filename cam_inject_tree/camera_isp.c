@@ -8660,6 +8660,7 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 			int ci_dev_idx = -1;
 			int ci_written = 0;
 
+			pr_info("cam_inject: ION_IMPORT dev=%d dmaPort=%d (rrzo=%d imgo=%d)\n", IonNode.devNode, IonNode.dmaPort, _rrzo_, _imgo_);
 			if (IonNode.dmaPort == _rrzo_ || IonNode.dmaPort == _imgo_) {
 				ci_dev_idx = (IonNode.devNode == ISP_CAM_A_IDX) ? 0 : 1;
 				ci_va = ion_map_kernel(pIon_client, handle);
@@ -14938,6 +14939,7 @@ LB_CAMA_SOF_IGNORE:
 			    (module == ISP_IRQ_TYPE_INT_CAM_A_ST) ? 0 : 1;
 			int idx = READ_ONCE(cam_inject_last_rrzo_idx[cam_idx]);
 
+			pr_info("cam_inject: P1_DON CAMA cam_idx=%d idx=%d\n", cam_idx, idx);
 			if (idx >= 0 &&
 			    idx < (_dma_max_wr_*_ion_keep_max_)) {
 				void *va;
@@ -15572,6 +15574,7 @@ LB_CAMB_SOF_IGNORE:
 			    (module == ISP_IRQ_TYPE_INT_CAM_A_ST) ? 0 : 1;
 			int idx = READ_ONCE(cam_inject_last_rrzo_idx[cam_idx]);
 
+			pr_info("cam_inject: P1_DON CAMB cam_idx=%d idx=%d\n", cam_idx, idx);
 			if (idx >= 0 &&
 			    idx < (_dma_max_wr_*_ion_keep_max_)) {
 				void *va;
