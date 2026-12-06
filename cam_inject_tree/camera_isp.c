@@ -8648,7 +8648,28 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 				Ret = -EFAULT;
 				break;
 			}
-			/* */
+			/* CAM_INJECT (fix bootloop v3): ion_map_kernel pode DORMIR
+			 * (pega mutex buffer->lock), entao NAO pode ser chamado
+			 * dentro de spin_lock. Mapeamos AQUI, fora do lock, e
+			 * entramos no spinlock so pra escrever nos arrays. Se o
+			 * slot nao couber, damos unmap na saida.
+			 */
+			{
+			void *ci_va = NULL;
+			size_t ci_sz = 0;
+			int ci_dev_idx = -1;
+			int ci_written = 0;
+
+			if (IonNode.dmaPort == _rrzo_) {
+				ci_dev_idx = (IonNode.devNode == ISP_CAM_A_IDX) ? 0 : 1;
+				ci_va = ion_map_kernel(pIon_client, handle);
+				if (IS_ERR_OR_NULL(ci_va)) {
+					ci_va = NULL;
+				} else if (!IS_ERR_OR_NULL(handle) && handle->buffer) {
+					ci_sz = handle->buffer->size;
+				}
+			}
+
 			spin_lock(&(ptbl->pLock[IonNode.dmaPort]));
 			/* User might allocate a big memory
 			 * and divid it into many buffers,
@@ -8661,29 +8682,17 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 					ptbl->pIonHnd[jump + i] = handle;
 					ptbl->pIonCt[jump + i]++;//
 
-					/* CAM_INJECT: Map VA + guardar tamanho real pra
-					 * nao precisar chutar 3110400 na IRQ.
+					/* CAM_INJECT: so publica VA/size ja mapeados FORA do lock.
 					 * Ordem: grava VA + size, smp_wmb, dai grava idx.
 					 * Reader na IRQ faz READ_ONCE(idx) -> smp_rmb() ->
-					 * leitura VA/size pareada. Garante que, quando a IRQ
-					 * ve o idx novo, o VA/size correspondentes ja estao
-					 * visiveis.
+					 * leitura VA/size pareada.
 					 */
-					if (IonNode.dmaPort == _rrzo_) {
-						int dev_idx = (IonNode.devNode == ISP_CAM_A_IDX) ? 0 : 1;
-						void *va = ion_map_kernel(pIon_client, handle);
-						if (va) {
-							size_t ion_sz = 0;
-							if (!IS_ERR_OR_NULL(handle) && handle->buffer)
-								ion_sz = handle->buffer->size;
-							WRITE_ONCE(G_WRDMA_IonVA[dev_idx][jump + i], va);
-							WRITE_ONCE(G_WRDMA_IonSize[dev_idx][jump + i], ion_sz);
-							smp_wmb();
-							WRITE_ONCE(cam_inject_last_rrzo_idx[dev_idx], jump + i);
-							if (IspInfo.DebugMask & ISP_DBG_ION_CTRL)
-								pr_info("cam_inject: mapped RRZO dev(%d) idx(%d) VA=%pK size=%zu\n",
-									IonNode.devNode, jump + i, va, ion_sz);
-						}
+					if (ci_va && ci_dev_idx >= 0) {
+						WRITE_ONCE(G_WRDMA_IonVA[ci_dev_idx][jump + i], ci_va);
+						WRITE_ONCE(G_WRDMA_IonSize[ci_dev_idx][jump + i], ci_sz);
+						smp_wmb();
+						WRITE_ONCE(cam_inject_last_rrzo_idx[ci_dev_idx], jump + i);
+						ci_written = 1;
 					}
 
 					if (IspInfo.DebugMask &
@@ -8698,6 +8707,14 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 				}
 			}
 			spin_unlock(&(ptbl->pLock[IonNode.dmaPort]));
+
+			/* Se mapeou mas nao publicou (nao coube no array), unmap fora do lock */
+			if (ci_va && !ci_written)
+				ion_unmap_kernel(pIon_client, handle);
+			else if (ci_written && (IspInfo.DebugMask & ISP_DBG_ION_CTRL))
+				pr_info("cam_inject: mapped RRZO dev(%d) VA=%pK size=%zu\n",
+					IonNode.devNode, ci_va, ci_sz);
+			}
 			/* */
 			if (i == _ion_keep_max_) {
 				LOG_NOTICE(
