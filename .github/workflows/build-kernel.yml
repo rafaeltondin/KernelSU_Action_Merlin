@@ -340,6 +340,17 @@ jobs:
         DEFCONFIG=arch/${{ env.KERNEL_ARCH }}/configs/${{ env.KERNEL_CONFIG }}
         echo "=== STACKPROTECTOR no defconfig (deve ficar STRONG=y) ==="
         grep "STACKPROTECTOR" $DEFCONFIG || echo "AVISO: sem linha STACKPROTECTOR no defconfig"
+        # FIX SSPM (v6): habilitar CONFIG_MTK_MET_MEM_ALLOC=y para o kernel
+        # resolver sspm_reserve_memory_init em tempo de link. Sem este simbolo,
+        # a build local Proton Clang falhou na checagem final do kernel v5.
+        # Padrao MiCode para merlin-r-oss tem MET_MEM_ALLOC desligado por
+        # default, mas o LIGA do Rafael (que ja boota OK) tem ligado — por isso
+        # replicamos a mesma config aqui.
+        echo "=== FIX SSPM: CONFIG_MTK_MET_MEM_ALLOC=y ==="
+        sed -i '/^# CONFIG_MTK_MET_MEM_ALLOC is not set/d' $DEFCONFIG
+        sed -i '/^CONFIG_MTK_MET_MEM_ALLOC=/d' $DEFCONFIG
+        echo "CONFIG_MTK_MET_MEM_ALLOC=y" >> $DEFCONFIG
+        grep "MTK_MET_MEM_ALLOC" $DEFCONFIG
         if [ ${{ env.FIX_WIFI_SPEED }} = true ]; then
             rm -rf drivers/misc/mediatek/connectivity
             cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel/drivers/misc/mediatek
