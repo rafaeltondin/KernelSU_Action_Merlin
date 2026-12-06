@@ -158,6 +158,11 @@ jobs:
       run: |
         cd $GITHUB_WORKSPACE/kernel_workspace
         git clone --recursive ${{ env.KERNEL_SOURCE }} -b ${{ env.KERNEL_SOURCE_BRANCH }} android-kernel --depth=1
+        # Forcar vermagic bater com o kernel atual do celular (Rafael) para
+        # que os .ko do vendor carreguem. scripts/setlocalversion le
+        # .scmversion ANTES de fazer git describe, entao sobrepoe o hash
+        # dinamico pelo hash fixo que os .ko do vendor esperam.
+        echo "-g2459427a2c06" > android-kernel/.scmversion
         if [[ ${{ env.ADD_LOCALVERSION_TO_FILENAME }} == 'true' ]]; then
           echo "LOCALVERSION=$(cat android-kernel/localversion)" >> $GITHUB_ENV
         else
