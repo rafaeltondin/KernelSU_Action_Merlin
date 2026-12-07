@@ -14957,8 +14957,12 @@ LB_CAMA_SOF_IGNORE:
 				smp_rmb();
 				va = READ_ONCE(G_WRDMA_IonVA[cam_idx][idx]);
 				sz = READ_ONCE(G_WRDMA_IonSize[cam_idx][idx]);
-				if (va && sz != 0)
+				/* DEBUG V11: ver valores lidos na IRQ */
+				pr_info("cam_inject: IRQ read VA=%pK sz=%zu\n", va, sz);
+				if (va && sz != 0) {
 					cam_inject_copy_frame_safe(va, sz);
+					pr_info("cam_inject: COPY OK\n");
+				}
 			}
 		}
 		wake_up_interruptible(&IspInfo.WaitQHeadCam
