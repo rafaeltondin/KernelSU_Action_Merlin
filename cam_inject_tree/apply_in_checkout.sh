@@ -22,13 +22,22 @@ echo "=== apply cam_inject_tree em ${ROOT} ==="
 mkdir -p "${ROOT}/drivers/misc/mediatek/cam_inject"
 cp -v "${TREE}/cam_inject/"* "${ROOT}/drivers/misc/mediatek/cam_inject/"
 
-# 2. camera_isp.c (nossa versao)
+# 2. camera_isp.c (nossa versao com hooks P1)
 CAMERA_ISP="${ROOT}/drivers/misc/mediatek/cameraisp/src/mt6768/camera_isp.c"
 if [ ! -f "${CAMERA_ISP}" ]; then
     echo "ERRO: camera_isp.c nao encontrado em ${CAMERA_ISP}"
     exit 1
 fi
 cp -v "${TREE}/camera_isp.c" "${CAMERA_ISP}"
+
+# 2b. camera_dip.c (V15: hooks P2/DIP para injecao no output do processador)
+CAMERA_DIP="${ROOT}/drivers/misc/mediatek/cameraisp/dip/isp_50/camera_dip.c"
+if [ -f "${CAMERA_DIP}" ]; then
+    cp -v "${TREE}/camera_dip.c" "${CAMERA_DIP}"
+    echo "camera_dip.c atualizado com hooks V15"
+else
+    echo "AVISO: camera_dip.c nao encontrado em ${CAMERA_DIP} - pulando V15"
+fi
 
 # 3. Kconfig pai
 KCONFIG_PAI="${ROOT}/drivers/misc/mediatek/Kconfig"
@@ -59,5 +68,11 @@ ls "${ROOT}/drivers/misc/mediatek/cam_inject/"
 grep -c cam_inject "${KCONFIG_PAI}" "${MK_PAI}" "${DEFCONFIG}" 2>&1
 grep cam_inject_copy_frame_safe "${CAMERA_ISP}" | head -3
 grep -c probe_kernel_write "${ROOT}/drivers/misc/mediatek/cam_inject/cam_inject.c" 2>&1
+
+# Check V15 (P2/DIP)
+if [ -f "${CAMERA_DIP}" ]; then
+    echo "V15 camera_dip.c:"
+    grep -c "CAM_INJECT_DIP" "${CAMERA_DIP}" 2>&1 || true
+fi
 
 echo "=== OK ==="
