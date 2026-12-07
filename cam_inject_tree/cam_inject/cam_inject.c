@@ -25,6 +25,7 @@
 #include <linux/compiler.h>
 #include <linux/irqflags.h>
 #include <asm/barrier.h>
+#include <asm/cacheflush.h>  /* V12: __flush_dcache_area para DMA coherency */
 
 #define DEVICE_NAME "cam_inject"
 #define CLASS_NAME "cam_inject_class"
@@ -159,6 +160,19 @@ size_t cam_inject_copy_frame_safe(void *dst, size_t max_size)
 		inject_errors++;
 		return 0;
 	}
+
+	/* V12: Flush de cache para garantir que o hardware DMA veja nossos dados.
+	 * No ARM64, a CPU escreve no cache L1/L2, mas o ISP (DMA) le da RAM.
+	 * Sem flush, o hardware ve os dados antigos (pre-injecao).
+	 * __flush_dcache_area() e a funcao correta para ARM64.
+	 */
+#ifdef CONFIG_ARM64
+	__flush_dcache_area(dst, copy_size);
+#else
+	/* ARM32 fallback - flush_kernel_dcache_page ou similar */
+	dmac_flush_range(dst, dst + copy_size);
+#endif
+
 	inject_count++;
 	return copy_size;
 }
