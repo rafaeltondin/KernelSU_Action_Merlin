@@ -32,6 +32,22 @@ cp -v "${TREE}/camera_isp.c" "${CAMERA_ISP}"
 
 # 2b. camera_dip.c (V15: hooks P2/DIP para injecao no output do processador)
 CAMERA_DIP="${ROOT}/drivers/misc/mediatek/cameraisp/dip/isp_50/camera_dip.c"
+DIP_MAKEFILE="${ROOT}/drivers/misc/mediatek/cameraisp/dip/Makefile"
+
+# IMPORTANTE: O Makefile do DIP so compila isp_50/ para alguns chips.
+# MT6768 (merlin) NAO esta na lista original. Precisamos adicionar.
+if [ -f "${DIP_MAKEFILE}" ]; then
+    if ! grep -q 'CONFIG_MACH_MT6768' "${DIP_MAKEFILE}"; then
+        # Adicionar suporte a MT6768 logo antes da definicao de subdir-ccflags
+        sed -i '/^subdir-ccflags-y/i \
+ifeq ($(CONFIG_MACH_MT6768),y)\
+  obj-y += $(subst ",,isp_50)/\
+endif\
+' "${DIP_MAKEFILE}"
+        echo "DIP Makefile atualizado para MT6768"
+    fi
+fi
+
 if [ -f "${CAMERA_DIP}" ]; then
     cp -v "${TREE}/camera_dip.c" "${CAMERA_DIP}"
     echo "camera_dip.c atualizado com hooks V15"
