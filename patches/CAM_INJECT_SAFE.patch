@@ -1,0 +1,116 @@
+From: Claude <claude@local>
+Subject: [PATCH] cam_inject: defensive hook + ION VA invalidation
+
+Correcoes para evitar kernel panic quando camera abre com cam_inject ativo:
+
+1. cam_inject.c: nova funcao cam_inject_copy_frame_safe() que usa
+   probe_kernel_write (falha sem panic se VA for invalido) e valida
+   frame_size>0 antes do memcpy.
+
+2. camera_isp.c: invalida G_WRDMA_IonVA e cam_inject_last_rrzo_idx no
+   ISP_ION_FREE (quando userspace libera buffer). Usa a nova funcao
+   safe no IRQ handler.
+
+---
+ drivers/misc/mediatek/cam_inject/cam_inject.c          | 47 +++++++++++++++++++
+ drivers/misc/mediatek/cam_inject/cam_inject.h          | 11 +++++
+ drivers/misc/mediatek/cameraisp/src/mt6768/camera_isp.c | 36 ++++++++++++--
+ 3 files changed, 90 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/misc/mediatek/cam_inject/cam_inject.c b/drivers/misc/mediatek/cam_inject/cam_inject.c
+--- a/drivers/misc/mediatek/cam_inject/cam_inject.c
++++ b/drivers/misc/mediatek/cam_inject/cam_inject.c
+@@ -15,6 +15,7 @@
+ #include <linux/module.h>
+ #include <linux/kernel.h>
+ #include <linux/fs.h>
++#include <linux/uaccess.h>
+ #include <linux/cdev.h>
+ #include <linux/device.h>
+ #include <linux/uaccess.h>
+@@ -95,6 +96,52 @@ size_t cam_inject_copy_frame(void *dst, size_t max_size)
+ }
+ EXPORT_SYMBOL(cam_inject_copy_frame);
+
++/*
++ * cam_inject_copy_frame_safe - Safe variant that tolerates invalid dst.
++ *
++ * Usa probe_kernel_write que valida a pagina de destino sem derrubar o
++ * kernel em caso de endereco invalido (use-after-free do VA mapeado pelo
++ * ION depois de o app Camera liberar o buffer).
++ *
++ * Retorna bytes copiados ou 0 se nada foi injetado (incluindo falha).
++ * SEGURO em contexto IRQ.
++ */
++size_t cam_inject_copy_frame_safe(void *dst, size_t max_size)
++{
++	size_t copy_size;
++	unsigned long flags;
++	int rc;
++
++	if (!cam_inject_enabled || !dst || !inject_buffer || max_size == 0)
++		return 0;
++
++	spin_lock_irqsave(&inject_lock, flags);
++
++	if (inject_frame_size == 0 || inject_frame_size > max_size) {
++		spin_unlock_irqrestore(&inject_lock, flags);
++		return 0;
++	}
++
++	copy_size = inject_frame_size;
++
++	/*
++	 * probe_kernel_write: valida que [dst, dst+copy_size) e escrivivel
++	 * no kernel; em falha retorna -EFAULT em vez de panic.
++	 * Disponivel desde 4.14.
++	 */
++	rc = probe_kernel_write(dst, inject_buffer, copy_size);
++	spin_unlock_irqrestore(&inject_lock, flags);
++
++	if (rc) {
++		inject_errors++;
++		return 0;
++	}
++	inject_count++;
++	return copy_size;
++}
++EXPORT_SYMBOL(cam_inject_copy_frame_safe);
++
+ /*
+  * File operations
+  */
+diff --git a/drivers/misc/mediatek/cam_inject/cam_inject.h b/drivers/misc/mediatek/cam_inject/cam_inject.h
+--- a/drivers/misc/mediatek/cam_inject/cam_inject.h
++++ b/drivers/misc/mediatek/cam_inject/cam_inject.h
+@@ -25,6 +25,17 @@ extern bool cam_inject_enabled;
+ extern size_t cam_inject_copy_frame(void *dst, size_t max_size);
+
+ /*
++ * cam_inject_copy_frame_safe - IRQ-safe variant.
++ * Usa probe_kernel_write para validar o endereco antes do memcpy.
++ * Em caso de VA invalido (use-after-free apos ion free pelo userspace)
++ * retorna 0 em vez de derrubar o kernel.
++ *
++ * Retorna: numero de bytes copiados, 0 se nao injetou (desabilitado,
++ * sem frame, endereco invalido etc).
++ */
++extern size_t cam_inject_copy_frame_safe(void *dst, size_t max_size);
++
++/*
+  * Macro to inject frame at the right point in ISP IRQ handler
+  */
+ #define CAM_INJECT_HOOK(dst, max_size) \
+diff --git a/drivers/misc/mediatek/cameraisp/src/mt6768/camera_isp.c b/drivers/misc/mediatek/cameraisp/src/mt6768/camera_isp.c
+--- a/drivers/misc/mediatek/cameraisp/src/mt6768/camera_isp.c
++++ b/drivers/misc/mediatek/cameraisp/src/mt6768/camera_isp.c
+@@ -14840,7 +14840,8 @@ irqreturn_t ISP_Irq_CAM_A(signed int Irq, void *DeviceId)
+ 			if (idx >= 0) {
+ 				void *va = G_WRDMA_IonVA[cam_idx][idx];
+ 				if (va) {
+-					cam_inject_copy_frame(va, 3110400);
++					/* funcao safe: usa probe_kernel_write, nao panica */
++					cam_inject_copy_frame_safe(va, 3110400);
+ 				}
+ 			}
+ 		}

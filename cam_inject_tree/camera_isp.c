@@ -8660,22 +8660,23 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 			int ci_dev_idx = -1;
 			int ci_written = 0;
 
-			if (IonNode.dmaPort == _dma_rrzo_ || IonNode.dmaPort == _dma_imgo_) {
+			/* CAM_INJECT: Mapear SOMENTE _dma_rrzo_ (preview buffer).
+			 * O _dma_imgo_ era mapeado depois e sobrescrevia o idx,
+			 * fazendo a IRQ ler o buffer errado (imgo em vez de rrzo).
+			 */
+			if (IonNode.dmaPort == _dma_rrzo_) {
 				ci_dev_idx = (IonNode.devNode == ISP_CAM_A_IDX) ? 0 : 1;
-				pr_info("cam_inject: MATCH! dev=%d dmaPort=%d ci_dev_idx=%d pIon_client=%pK handle=%pK\n",
-					IonNode.devNode, IonNode.dmaPort, ci_dev_idx, pIon_client, handle);
+				pr_info("cam_inject: RRZO MATCH! dev=%d dmaPort=%d ci_dev_idx=%d\n",
+					IonNode.devNode, IonNode.dmaPort, ci_dev_idx);
 				if (pIon_client && handle) {
 					ci_va = ion_map_kernel(pIon_client, handle);
-					pr_info("cam_inject: ion_map_kernel returned VA=%pK err=%d\n",
-						ci_va, IS_ERR_OR_NULL(ci_va) ? (int)PTR_ERR_OR_ZERO(ci_va) : 0);
 					if (IS_ERR_OR_NULL(ci_va)) {
+						pr_info("cam_inject: ion_map_kernel FAILED\n");
 						ci_va = NULL;
 					} else if (!IS_ERR_OR_NULL(handle) && handle->buffer) {
 						ci_sz = handle->buffer->size;
-						pr_info("cam_inject: buffer size=%zu\n", ci_sz);
+						pr_info("cam_inject: mapped VA=%pK size=%zu\n", ci_va, ci_sz);
 					}
-				} else {
-					pr_info("cam_inject: SKIP - pIon_client=%pK handle=%pK\n", pIon_client, handle);
 				}
 			}
 
