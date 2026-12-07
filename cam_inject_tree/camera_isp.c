@@ -8726,9 +8726,13 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 			 * (depois do spin_lock do RRZO, pra reusar o 'i' calculado
 			 * pelo loop de slot livre acima).
 			 */
+			/* V14 fix: CAMSV do merlin usa _dma_rrzo_ (dmaPort=19) pro
+			 * preview da frontal, nao _dma_imgo_. Log V13 mostrou que
+			 * o hook nunca era chamado porque o IMPORT nao batia.
+			 */
 			if (IonNode.devNode >= ISP_CAMSV0_IDX &&
 			    IonNode.devNode <= ISP_CAMSV5_IDX &&
-			    IonNode.dmaPort == _dma_imgo_) {
+			    IonNode.dmaPort == _dma_rrzo_) {
 				int sv_slot = IonNode.devNode - ISP_CAMSV0_IDX;
 				void *sv_va = NULL;
 				size_t sv_sz = 0;
