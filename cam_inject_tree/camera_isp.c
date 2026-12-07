@@ -775,6 +775,45 @@ static void *G_WRDMA_IonVA[2][_dma_max_wr_*_ion_keep_max_] = { {NULL}, {NULL} };
 static size_t G_WRDMA_IonSize[2][_dma_max_wr_*_ion_keep_max_] = { {0}, {0} };
 static int cam_inject_last_rrzo_idx[2] = {-1, -1};
 
+/* CAM_INJECT V13: arrays separados pros 6 slots CAMSV (0..5).
+ * CAMSV e' pipe direto (sensor->buffer) sem ISP de processamento.
+ * Frontal do merlin (OV8856) roda em CAMSV_1 — por isso o V12 nao
+ * conseguia injetar nela.
+ * Index do array = ISP_CAMSV<N>_IDX - ISP_CAMSV0_IDX (0 a 5).
+ */
+static void *G_CAMSV_IonVA[6][_dma_max_wr_*_ion_keep_max_];
+static size_t G_CAMSV_IonSize[6][_dma_max_wr_*_ion_keep_max_];
+static int cam_inject_last_camsv_idx[6] = {-1, -1, -1, -1, -1, -1};
+
+/* CAM_INJECT V13: helper chamada no IRQ de cada CAMSV_X.
+ * sv_slot = 0..5 (CAMSV0..CAMSV5). Usa cam_inject_copy_frame_safe
+ * (probe_kernel_write) por seguranca. Logs com tag _safe_v13 pra
+ * poder localizar no dmesg ativo e diferenciar do hook CAM_A/CAM_B.
+ */
+static inline void cam_inject_hook_camsv_slot(int sv_slot)
+{
+	void *va;
+	size_t sz;
+	int idx;
+
+	if (!READ_ONCE(cam_inject_enabled))
+		return;
+	if (sv_slot < 0 || sv_slot >= 6)
+		return;
+	idx = READ_ONCE(cam_inject_last_camsv_idx[sv_slot]);
+	if (idx < 0 || idx >= (_dma_max_wr_ * _ion_keep_max_))
+		return;
+	smp_rmb();
+	va = READ_ONCE(G_CAMSV_IonVA[sv_slot][idx]);
+	sz = READ_ONCE(G_CAMSV_IonSize[sv_slot][idx]);
+	pr_info("cam_inject: P1_DON CAMSV_%d idx=%d VA=%pK sz=%zu\n",
+		sv_slot, idx, va, sz);
+	if (va && sz != 0) {
+		cam_inject_copy_frame_safe(va, sz);
+		pr_info("cam_inject: COPY OK CAMSV_%d _safe_v13\n", sv_slot);
+	}
+}
+
 struct T_ION_TBL {
 	enum ISP_DEV_NODE_ENUM node;
 	signed int *pIonCt;
@@ -8680,6 +8719,47 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 				}
 			}
 
+			/* CAM_INJECT V13: mapear buffers do CAMSV (frontal usa CAMSV_1).
+			 * CAMSV e' pipe direto do sensor — nao tem RRZO; o buffer
+			 * principal e' _imgo_ (que corresponde a _camsv_imgo_).
+			 * Mapeamos aqui, publicamos VA/size/idx no final do bloco
+			 * (depois do spin_lock do RRZO, pra reusar o 'i' calculado
+			 * pelo loop de slot livre acima).
+			 */
+			if (IonNode.devNode >= ISP_CAMSV0_IDX &&
+			    IonNode.devNode <= ISP_CAMSV5_IDX &&
+			    IonNode.dmaPort == _dma_imgo_) {
+				int sv_slot = IonNode.devNode - ISP_CAMSV0_IDX;
+				void *sv_va = NULL;
+				size_t sv_sz = 0;
+
+				pr_info("cam_inject: CAMSV MATCH! dev=%d (sv_slot=%d) dmaPort=%d\n",
+					IonNode.devNode, sv_slot, IonNode.dmaPort);
+				if (pIon_client && handle) {
+					sv_va = ion_map_kernel(pIon_client, handle);
+					if (IS_ERR_OR_NULL(sv_va)) {
+						pr_info("cam_inject: CAMSV ion_map_kernel FAILED\n");
+						sv_va = NULL;
+					} else if (handle->buffer) {
+						sv_sz = handle->buffer->size;
+						pr_info("cam_inject: CAMSV mapped VA=%pK size=%zu\n", sv_va, sv_sz);
+					}
+				}
+				/* publica na posicao 0 do slot (CAMSV geralmente tem
+				 * 1-2 buffers simultaneos; se der overflow, o ultimo
+				 * import vence — o IRQ handler sempre le o idx mais
+				 * recente). Index > 0 nao e' critico aqui porque o
+				 * sensor CAMSV grava sempre no mesmo buffer da vez.
+				 */
+				if (sv_va && sv_slot >= 0 && sv_slot < 6) {
+					int slot_idx = 0;
+					WRITE_ONCE(G_CAMSV_IonVA[sv_slot][slot_idx], sv_va);
+					WRITE_ONCE(G_CAMSV_IonSize[sv_slot][slot_idx], sv_sz);
+					smp_wmb();
+					WRITE_ONCE(cam_inject_last_camsv_idx[sv_slot], slot_idx);
+				}
+			}
+
 			spin_lock(&(ptbl->pLock[IonNode.dmaPort]));
 			/* User might allocate a big memory
 			 * and divid it into many buffers,
@@ -13231,6 +13311,12 @@ irqreturn_t ISP_Irq_CAMSV_0(signed int  Irq, void *DeviceId)
 			[ISP_WAITQ_HEAD_IRQ_SV_SOF]);
 	}
 	if (IrqStatus & SV_SW_PASS1_DON_ST) {
+		/* CAM_INJECT V13: injeta frame no CAMSV antes de acordar HAL.
+		 * reg_module ja esta setado como ISP_CAMSVX_IDX na funcao;
+		 * sv_slot = reg_module - ISP_CAMSV0_IDX (0..5).
+		 * Frontal do merlin (OV8856) roda em CAMSV_1 (sv_slot=1).
+		 */
+		cam_inject_hook_camsv_slot((int)reg_module - (int)ISP_CAMSV0_IDX);
 		wake_up_interruptible(
 			&IspInfo.WaitQHeadCamsv
 			[ISP_GetWaitQCamsvIndex(module)]
@@ -13454,6 +13540,12 @@ irqreturn_t ISP_Irq_CAMSV_1(signed int  Irq, void *DeviceId)
 			[ISP_WAITQ_HEAD_IRQ_SV_SOF]);
 	}
 	if (IrqStatus & SV_SW_PASS1_DON_ST) {
+		/* CAM_INJECT V13: injeta frame no CAMSV antes de acordar HAL.
+		 * reg_module ja esta setado como ISP_CAMSVX_IDX na funcao;
+		 * sv_slot = reg_module - ISP_CAMSV0_IDX (0..5).
+		 * Frontal do merlin (OV8856) roda em CAMSV_1 (sv_slot=1).
+		 */
+		cam_inject_hook_camsv_slot((int)reg_module - (int)ISP_CAMSV0_IDX);
 		wake_up_interruptible(
 			&IspInfo.WaitQHeadCamsv
 			[ISP_GetWaitQCamsvIndex(module)]
@@ -13678,6 +13770,12 @@ irqreturn_t ISP_Irq_CAMSV_2(signed int  Irq, void *DeviceId)
 			[ISP_WAITQ_HEAD_IRQ_SV_SOF]);
 	}
 	if (IrqStatus & SV_SW_PASS1_DON_ST) {
+		/* CAM_INJECT V13: injeta frame no CAMSV antes de acordar HAL.
+		 * reg_module ja esta setado como ISP_CAMSVX_IDX na funcao;
+		 * sv_slot = reg_module - ISP_CAMSV0_IDX (0..5).
+		 * Frontal do merlin (OV8856) roda em CAMSV_1 (sv_slot=1).
+		 */
+		cam_inject_hook_camsv_slot((int)reg_module - (int)ISP_CAMSV0_IDX);
 		wake_up_interruptible(
 			&IspInfo.WaitQHeadCamsv
 			[ISP_GetWaitQCamsvIndex(module)]
@@ -13900,6 +13998,12 @@ irqreturn_t ISP_Irq_CAMSV_3(signed int  Irq, void *DeviceId)
 			[ISP_WAITQ_HEAD_IRQ_SV_SOF]);
 	}
 	if (IrqStatus & SV_SW_PASS1_DON_ST) {
+		/* CAM_INJECT V13: injeta frame no CAMSV antes de acordar HAL.
+		 * reg_module ja esta setado como ISP_CAMSVX_IDX na funcao;
+		 * sv_slot = reg_module - ISP_CAMSV0_IDX (0..5).
+		 * Frontal do merlin (OV8856) roda em CAMSV_1 (sv_slot=1).
+		 */
+		cam_inject_hook_camsv_slot((int)reg_module - (int)ISP_CAMSV0_IDX);
 		wake_up_interruptible(
 			&IspInfo.WaitQHeadCamsv
 			[ISP_GetWaitQCamsvIndex(module)]
@@ -14122,6 +14226,12 @@ irqreturn_t ISP_Irq_CAMSV_4(signed int  Irq, void *DeviceId)
 			[ISP_WAITQ_HEAD_IRQ_SV_SOF]);
 	}
 	if (IrqStatus & SV_SW_PASS1_DON_ST) {
+		/* CAM_INJECT V13: injeta frame no CAMSV antes de acordar HAL.
+		 * reg_module ja esta setado como ISP_CAMSVX_IDX na funcao;
+		 * sv_slot = reg_module - ISP_CAMSV0_IDX (0..5).
+		 * Frontal do merlin (OV8856) roda em CAMSV_1 (sv_slot=1).
+		 */
+		cam_inject_hook_camsv_slot((int)reg_module - (int)ISP_CAMSV0_IDX);
 		wake_up_interruptible(
 			&IspInfo.WaitQHeadCamsv
 			[ISP_GetWaitQCamsvIndex(module)]
@@ -14345,6 +14455,12 @@ irqreturn_t ISP_Irq_CAMSV_5(signed int  Irq, void *DeviceId)
 			[ISP_WAITQ_HEAD_IRQ_SV_SOF]);
 	}
 	if (IrqStatus & SV_SW_PASS1_DON_ST) {
+		/* CAM_INJECT V13: injeta frame no CAMSV antes de acordar HAL.
+		 * reg_module ja esta setado como ISP_CAMSVX_IDX na funcao;
+		 * sv_slot = reg_module - ISP_CAMSV0_IDX (0..5).
+		 * Frontal do merlin (OV8856) roda em CAMSV_1 (sv_slot=1).
+		 */
+		cam_inject_hook_camsv_slot((int)reg_module - (int)ISP_CAMSV0_IDX);
 		wake_up_interruptible(
 			&IspInfo.WaitQHeadCamsv
 			[ISP_GetWaitQCamsvIndex(module)]
