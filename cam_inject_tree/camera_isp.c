@@ -10030,7 +10030,11 @@ static signed int ISP_release(
 	Reg &= 0xfffffffE;/* close Vfinder */
 	ISP_WR32(CAM_REG_TG_VF_CON(ISP_CAM_B_IDX), Reg);
 
-	for (i = ISP_CAMSV0_IDX; i <= ISP_CAMSV3_IDX; i++) {
+	/* CAM_INJECT fix V15b: isp_devs tem so nr_isp_devs entradas (krealloc
+	 * por no probado); o laco original lia isp_devs[ISP_CAMSV3_IDX] alem
+	 * do fim do vetor e dava Oops quando o slab vizinho tinha lixo.
+	 */
+	for (i = ISP_CAMSV0_IDX; i <= ISP_CAMSV3_IDX && i < nr_isp_devs; i++) {
 		Reg = ISP_RD32(CAM_REG_TG_VF_CON(i));
 		Reg &= 0xfffffffE;/* close Vfinder */
 		ISP_WR32(CAM_REG_TG_VF_CON(i), Reg);

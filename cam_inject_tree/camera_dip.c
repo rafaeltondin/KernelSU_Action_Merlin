@@ -423,6 +423,14 @@ static int nr_dip_devs;
 static struct workqueue_struct *cam_inject_dip_wq;
 static struct work_struct cam_inject_dip_work;
 static DEFINE_SPINLOCK(cam_inject_dip_lock);
+
+/* V15b: log de inicializacao no boot (nao depende de abrir a camera) */
+static int __init cam_inject_dip_boot_log(void)
+{
+	pr_info("cam_inject_dip: initcall V15b ok (hook P2/DIP compilado, wq e criado ao abrir a camera)\n");
+	return 0;
+}
+late_initcall(cam_inject_dip_boot_log);
 static unsigned int cam_inject_pending_mva;
 static size_t cam_inject_pending_size;
 
