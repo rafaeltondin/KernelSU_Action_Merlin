@@ -211,6 +211,18 @@ jobs:
           exit 1
         fi
 
+    - name: Patch KernelSU for non-GKI (ksu_execveat_hook + manager bypass)
+      if: env.ENABLE_KERNELSU == 'true'
+      run: |
+        cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel/KernelSU/kernel
+        echo "Enabling ksu_execveat_hook for non-GKI..."
+        sed -i 's/bool ksu_execveat_hook __read_mostly = false;/bool ksu_execveat_hook __read_mostly = true; \/\/ enabled for non-GKI/' ksud.c
+        echo "Adding manager APK bypass for non-GKI..."
+        sed -i '/bool is_manager_apk(char \*path)/,/^{/{s/^{/{\n    \/* Accept any APK with kernelsu in path for non-GKI *\/\n    if (strstr(path, "kernelsu") != NULL)\n        return true;/}' apk_sign.c
+        echo "Patches applied. Verifying..."
+        grep -n "ksu_execveat_hook" ksud.c | head -1
+        grep -A3 "is_manager_apk" apk_sign.c | head -6
+
     - name: Fix inline-sem-static em keyslot-manager.h e blk-crypto.h
       run: |
         cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel

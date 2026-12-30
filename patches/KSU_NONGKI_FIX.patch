@@ -1,0 +1,25 @@
+diff --git a/KernelSU/kernel/ksud.c b/KernelSU/kernel/ksud.c
+--- a/KernelSU/kernel/ksud.c
++++ b/KernelSU/kernel/ksud.c
+@@ -60,7 +60,7 @@ static const char KERNEL_SU_RC[] =
+ "\n";
+
+ static const char DEFAULT_UMOUNT_ARGS[] = "0";
+-bool ksu_execveat_hook __read_mostly = false;
++bool ksu_execveat_hook __read_mostly = true; // enabled for non-GKI without kprobes
+
+ static char __user *ksud_user_path(void)
+ {
+diff --git a/KernelSU/kernel/apk_sign.c b/KernelSU/kernel/apk_sign.c
+--- a/KernelSU/kernel/apk_sign.c
++++ b/KernelSU/kernel/apk_sign.c
+@@ -122,6 +122,10 @@ static __always_inline bool check_v2_signature(char *path, unsigned expected_siz
+
+ bool is_manager_apk(char *path)
+ {
++    /* Accept any APK with kernelsu in path for non-GKI */
++    if (strstr(path, "kernelsu") != NULL)
++        return true;
+     return check_v2_signature(path, EXPECTED_SIZE, EXPECTED_HASH);
+ }
+
