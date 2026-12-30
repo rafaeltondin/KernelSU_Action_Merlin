@@ -183,9 +183,15 @@ jobs:
       if: env.ENABLE_KERNELSU == 'true'
       run: |
         cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
-        # Use KernelSU-Next for non-GKI support
+        # Use different KernelSU sources based on tag
         if [ "${{ env.KERNELSU_TAG }}" = "next" ]; then
             curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s legacy
+        elif [ "${{ env.KERNELSU_TAG }}" = "novateam" ]; then
+            # NovaTeam fork has CONFIG_KSU_TAMPER_SYSCALL_TABLE for non-GKI
+            git clone https://github.com/NovaTeam-Git/KernelSU.git
+            ln -sf KernelSU/kernel drivers/kernelsu
+            echo "obj-\$(CONFIG_KSU) += kernelsu/" >> drivers/Makefile
+            echo "source \"drivers/kernelsu/Kconfig\"" >> drivers/Kconfig
         else
             curl -LSs "https://raw.githubusercontent.com/tiann/KernelSU/${{ env.KERNELSU_TAG }}/kernel/setup.sh" | bash -s ${{ env.KERNELSU_TAG }}
         fi
@@ -282,7 +288,12 @@ jobs:
                 echo "CONFIG_SECURITY_WRITABLE_HOOKS=y" >> arch/${{ env.KERNEL_ARCH }}/configs/${{ env.KERNEL_CONFIG }}
                 fi
             fi
-            if [ ${{ env.ADD_KPROBES_CONFIG }} = true -a ${{ env.KSU_HOOKS_PATCH }} != true ]; then
+            if [ "${{ env.KERNELSU_TAG }}" = "novateam" ]; then
+                # NovaTeam with syscall table hijacking (works on 3.0 ~ 7.1)
+                echo "CONFIG_KSU=y" >> arch/${{ env.KERNEL_ARCH }}/configs/${{ env.KERNEL_CONFIG }}
+                echo "CONFIG_KSU_LSM_SECURITY_HOOKS=n" >> arch/${{ env.KERNEL_ARCH }}/configs/${{ env.KERNEL_CONFIG }}
+                echo "CONFIG_KSU_TAMPER_SYSCALL_TABLE=y" >> arch/${{ env.KERNEL_ARCH }}/configs/${{ env.KERNEL_CONFIG }}
+            elif [ ${{ env.ADD_KPROBES_CONFIG }} = true -a ${{ env.KSU_HOOKS_PATCH }} != true ]; then
                 echo "CONFIG_MODULES=y" >> arch/${{ env.KERNEL_ARCH }}/configs/${{ env.KERNEL_CONFIG }}
                 echo "CONFIG_KPROBES=y" >> arch/${{ env.KERNEL_ARCH }}/configs/${{ env.KERNEL_CONFIG }}
                 echo "CONFIG_HAVE_KPROBES=y" >> arch/${{ env.KERNEL_ARCH }}/configs/${{ env.KERNEL_CONFIG }}
