@@ -189,7 +189,7 @@ jobs:
         elif [ "${{ env.KERNELSU_TAG }}" = "novateam" ]; then
             # NovaTeam fork has CONFIG_KSU_TAMPER_SYSCALL_TABLE for non-GKI
             git clone https://github.com/NovaTeam-Git/KernelSU.git
-            ln -sf KernelSU/kernel drivers/kernelsu
+            ln -sf ../KernelSU/kernel drivers/kernelsu
             echo "obj-\$(CONFIG_KSU) += kernelsu/" >> drivers/Makefile
             echo "source \"drivers/kernelsu/Kconfig\"" >> drivers/Kconfig
         else
