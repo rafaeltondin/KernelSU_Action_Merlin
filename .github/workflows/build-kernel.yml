@@ -184,11 +184,27 @@ jobs:
       run: |
         cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel
         # Use different KernelSU sources based on tag
-        if [ "${{ env.KERNELSU_TAG }}" = "next" ]; then
-            curl -LSs "https://raw.githubusercontent.com/KernelSU-Next/KernelSU-Next/next/kernel/setup.sh" | bash -s legacy
+        if [ "${{ env.KERNELSU_TAG }}" = "ksu-next" ]; then
+            # KernelSU-Next: clone direto, sem setup.sh (que não entende non-GKI aqui)
+            git clone --depth 1 https://github.com/KernelSU-Next/KernelSU-Next.git KernelSU
+            ln -sf ../KernelSU/kernel drivers/kernelsu
+            if ! grep -q "kernelsu" drivers/Makefile; then
+                echo "obj-\$(CONFIG_KSU) += kernelsu/" >> drivers/Makefile
+            fi
+            if ! grep -q "kernelsu/Kconfig" drivers/Kconfig; then
+                sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+            fi
+        elif [ "${{ env.KERNELSU_TAG }}" = "sukisu" ]; then
+            git clone --depth 1 https://github.com/SukiSU-Ultra/SukiSU-Ultra.git KernelSU
+            ln -sf ../KernelSU/kernel drivers/kernelsu
+            if ! grep -q "kernelsu" drivers/Makefile; then
+                echo "obj-\$(CONFIG_KSU) += kernelsu/" >> drivers/Makefile
+            fi
+            if ! grep -q "kernelsu/Kconfig" drivers/Kconfig; then
+                sed -i '/endmenu/i source "drivers/kernelsu/Kconfig"' drivers/Kconfig
+            fi
         elif [ "${{ env.KERNELSU_TAG }}" = "novateam" ]; then
-            # NovaTeam fork has CONFIG_KSU_TAMPER_SYSCALL_TABLE for non-GKI
-            git clone https://github.com/NovaTeam-Git/KernelSU.git
+            git clone --depth 1 https://github.com/NovaTeam-Git/KernelSU.git
             ln -sf ../KernelSU/kernel drivers/kernelsu
             echo "obj-\$(CONFIG_KSU) += kernelsu/" >> drivers/Makefile
             echo "source \"drivers/kernelsu/Kconfig\"" >> drivers/Kconfig
@@ -223,7 +239,7 @@ jobs:
         fi
 
     - name: Patch KernelSU for non-GKI (ksu_execveat_hook + manager bypass)
-      if: env.ENABLE_KERNELSU == 'true' && env.KERNELSU_TAG != 'novateam'
+      if: env.ENABLE_KERNELSU == 'true' && env.KERNELSU_TAG != 'novateam' && env.KERNELSU_TAG != 'ksu-next' && env.KERNELSU_TAG != 'sukisu'
       run: |
         cd $GITHUB_WORKSPACE/kernel_workspace/android-kernel/KernelSU/kernel
         echo "Enabling ksu_execveat_hook for non-GKI..."
