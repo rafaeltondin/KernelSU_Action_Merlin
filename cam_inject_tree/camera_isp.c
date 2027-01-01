@@ -8699,11 +8699,12 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 			int ci_dev_idx = -1;
 			int ci_written = 0;
 
-			/* CAM_INJECT: Mapear SOMENTE _dma_rrzo_ (preview buffer).
-			 * O _dma_imgo_ era mapeado depois e sobrescrevia o idx,
-			 * fazendo a IRQ ler o buffer errado (imgo em vez de rrzo).
+			/* CAM_INJECT V15: so mapear se cam_inject estiver habilitado.
+			 * Sem essa guarda, o codigo tenta acessar handle->buffer
+			 * mesmo quando cam_inject esta desabilitado, causando
+			 * crash se o handle for invalido.
 			 */
-			if (IonNode.dmaPort == _dma_rrzo_) {
+			if (READ_ONCE(cam_inject_enabled) && IonNode.dmaPort == _dma_rrzo_) {
 				ci_dev_idx = (IonNode.devNode == ISP_CAM_A_IDX) ? 0 : 1;
 				pr_info("cam_inject: RRZO MATCH! dev=%d dmaPort=%d ci_dev_idx=%d\n",
 					IonNode.devNode, IonNode.dmaPort, ci_dev_idx);
@@ -8729,8 +8730,10 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 			/* V14 fix: CAMSV do merlin usa _dma_rrzo_ (dmaPort=19) pro
 			 * preview da frontal, nao _dma_imgo_. Log V13 mostrou que
 			 * o hook nunca era chamado porque o IMPORT nao batia.
+			 * V15: guarda cam_inject_enabled adicionada.
 			 */
-			if (IonNode.devNode >= ISP_CAMSV0_IDX &&
+			if (READ_ONCE(cam_inject_enabled) &&
+			    IonNode.devNode >= ISP_CAMSV0_IDX &&
 			    IonNode.devNode <= ISP_CAMSV5_IDX &&
 			    IonNode.dmaPort == _dma_rrzo_) {
 				int sv_slot = IonNode.devNode - ISP_CAMSV0_IDX;
@@ -8744,7 +8747,7 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 					if (IS_ERR_OR_NULL(sv_va)) {
 						pr_info("cam_inject: CAMSV ion_map_kernel FAILED\n");
 						sv_va = NULL;
-					} else if (handle->buffer) {
+					} else if (handle && handle->buffer && handle->buffer->size > 0) {
 						sv_sz = handle->buffer->size;
 						pr_info("cam_inject: CAMSV mapped VA=%pK size=%zu\n", sv_va, sv_sz);
 					}
