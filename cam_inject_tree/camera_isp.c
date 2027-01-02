@@ -771,51 +771,22 @@ static spinlock_t SpinLock_IonHnd[2][_dma_max_wr_];
  * Com size != tamanho do VA, probe_kernel_write pode escrever alem do
  * final da vmap e corromper memoria de outro subsistema.
  */
-/* CAM_INJECT DESABILITADO PARA TESTE */
-#if 0
+/* CAM_INJECT DESABILITADO PARA TESTE - arrays mantidos para compilar,
+ * mas cam_inject_enabled=0 no stub impede qualquer injecao.
+ */
 static void *G_WRDMA_IonVA[2][_dma_max_wr_*_ion_keep_max_] = { {NULL}, {NULL} };
 static size_t G_WRDMA_IonSize[2][_dma_max_wr_*_ion_keep_max_] = { {0}, {0} };
 static int cam_inject_last_rrzo_idx[2] = {-1, -1};
 
-/* CAM_INJECT V13: arrays separados pros 6 slots CAMSV (0..5).
- * CAMSV e' pipe direto (sensor->buffer) sem ISP de processamento.
- * Frontal do merlin (OV8856) roda em CAMSV_1 — por isso o V12 nao
- * conseguia injetar nela.
- * Index do array = ISP_CAMSV<N>_IDX - ISP_CAMSV0_IDX (0 a 5).
- */
 static void *G_CAMSV_IonVA[6][_dma_max_wr_*_ion_keep_max_];
 static size_t G_CAMSV_IonSize[6][_dma_max_wr_*_ion_keep_max_];
 static int cam_inject_last_camsv_idx[6] = {-1, -1, -1, -1, -1, -1};
 
-/* CAM_INJECT V13: helper chamada no IRQ de cada CAMSV_X.
- * sv_slot = 0..5 (CAMSV0..CAMSV5). Usa cam_inject_copy_frame_safe
- * (probe_kernel_write) por seguranca. Logs com tag _safe_v13 pra
- * poder localizar no dmesg ativo e diferenciar do hook CAM_A/CAM_B.
- */
+/* Helper DESABILITADA - retorna imediatamente porque cam_inject_enabled=0 */
 static inline void cam_inject_hook_camsv_slot(int sv_slot)
 {
-	void *va;
-	size_t sz;
-	int idx;
-
-	if (!READ_ONCE(cam_inject_enabled))
-		return;
-	if (sv_slot < 0 || sv_slot >= 6)
-		return;
-	idx = READ_ONCE(cam_inject_last_camsv_idx[sv_slot]);
-	if (idx < 0 || idx >= (_dma_max_wr_ * _ion_keep_max_))
-		return;
-	smp_rmb();
-	va = READ_ONCE(G_CAMSV_IonVA[sv_slot][idx]);
-	sz = READ_ONCE(G_CAMSV_IonSize[sv_slot][idx]);
-	pr_info("cam_inject: P1_DON CAMSV_%d idx=%d VA=%pK sz=%zu\n",
-		sv_slot, idx, va, sz);
-	if (va && sz != 0) {
-		cam_inject_copy_frame_safe(va, sz);
-		pr_info("cam_inject: COPY OK CAMSV_%d _safe_v13\n", sv_slot);
-	}
+	(void)sv_slot;  /* unused */
 }
-#endif /* CAM_INJECT DESABILITADO - arrays e helper */
 
 struct T_ION_TBL {
 	enum ISP_DEV_NODE_ENUM node;
