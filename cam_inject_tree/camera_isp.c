@@ -520,7 +520,13 @@ struct isp_sec_dapc_reg {
 	unsigned int CAM_REG_CTL_EN2[ISP_DEV_NODE_NUM];
 };
 
-static struct isp_device *isp_devs;
+/* CAM_INJECT fix V29: isp_devs indexado pelo enum ISP_DEV_NODE_ENUM.
+ * O probe antigo fazia isp_devs[nr_isp_devs-1] (ordem de probe), mas todo
+ * o driver acessa isp_devs[<enum>]. Quando um no DT nao e probado por este
+ * driver (ex.: dip1 reivindicado pelo camera-dip), todos os indices
+ * deslocam e os registradores/IRQ vao para o bloco HW errado.
+ */
+static struct isp_device isp_devs[ISP_DEV_NODE_NUM];
 static int nr_isp_devs;
 static struct isp_sec_dapc_reg lock_reg;
 static unsigned int sec_on;
@@ -4452,6 +4458,15 @@ static signed int ISP_ReadReg(struct ISP_REG_IO_STRUCT *pRegIo)
 		goto EXIT;
 	}
 
+	/* CAM_INJECT fix V29: slot sem regs mapeados (ex.: camsv5) nao pode
+	 * ser dereferenciado.
+	 */
+	if (!regBase) {
+		LOG_NOTICE("module(%x) sem regs mapeados\n", module);
+		Ret = -EFAULT;
+		goto EXIT;
+	}
+
 
 	for (i = 0; i < pRegIo->Count; i++) {
 		if (get_user(reg.Addr, (unsigned int *)&pData->Addr) != 0) {
@@ -4549,6 +4564,12 @@ static signed int ISP_WriteRegToHw(
 		break;
 	default:
 		LOG_NOTICE("Unsupported module(%x) !!!\n", module);
+		return -EFAULT;
+	}
+
+	/* CAM_INJECT fix V29: slot sem regs mapeados nao pode ser acessado. */
+	if (!regBase) {
+		LOG_NOTICE("module(%x) sem regs mapeados\n", module);
 		return -EFAULT;
 	}
 
@@ -10030,11 +10051,12 @@ static signed int ISP_release(
 	Reg &= 0xfffffffE;/* close Vfinder */
 	ISP_WR32(CAM_REG_TG_VF_CON(ISP_CAM_B_IDX), Reg);
 
-	/* CAM_INJECT fix V15b: isp_devs tem so nr_isp_devs entradas (krealloc
-	 * por no probado); o laco original lia isp_devs[ISP_CAMSV3_IDX] alem
-	 * do fim do vetor e dava Oops quando o slab vizinho tinha lixo.
+	/* CAM_INJECT fix V29: isp_devs agora e array fixo indexado pelo enum;
+	 * guarda contra slots sem regs (ex.: camsv5/camsv6 inexistentes).
 	 */
-	for (i = ISP_CAMSV0_IDX; i <= ISP_CAMSV3_IDX && i < nr_isp_devs; i++) {
+	for (i = ISP_CAMSV0_IDX; i <= ISP_CAMSV3_IDX; i++) {
+		if (!isp_devs[i].regs)
+			continue;
 		Reg = ISP_RD32(CAM_REG_TG_VF_CON(i));
 		Reg &= 0xfffffffE;/* close Vfinder */
 		ISP_WR32(CAM_REG_TG_VF_CON(i), Reg);
@@ -10372,7 +10394,7 @@ static signed int ISP_probe(struct platform_device *pDev)
 	signed int i = 0, j = 0;
 	unsigned char n;
 	unsigned int irq_info[3]; /* Record interrupts info from device tree */
-	struct isp_device *_ispdev = NULL;
+	signed int idx = -1;
 
 #ifdef CONFIG_OF
 	struct isp_device *isp_dev;
@@ -10391,36 +10413,25 @@ static signed int ISP_probe(struct platform_device *pDev)
 
 	nr_isp_devs += 1;
 	atomic_inc(&G_u4DevNodeCt);
-#if 1
-	_ispdev = krealloc(isp_devs, sizeof(struct isp_device) * nr_isp_devs,
-		GFP_KERNEL);
-	if (!_ispdev) {
-		dev_err(&pDev->dev, "Unable to allocate isp_devs\n");
-		return -ENOMEM;
-	}
-	isp_devs = _ispdev;
 
-
-	#if defined(ISP_MET_READY)
-	/*MET: met mmsys profile*/
-	if (met_mmsys_config_isp_base_addr)
-		met_mmsys_config_isp_base_addr((unsigned long *)isp_devs);
-	#endif
-
-
-#else
-	/* WARNING:KREALLOC_ARG_REUSE:
-	 * Reusing the krealloc arg is almost always a bug
+	/* CAM_INJECT fix V29: indice do enum pelo compatible do no DT
+	 * (mesma ordem de isp_of_ids / ISP_DEV_NODE_ENUM).
 	 */
-	isp_devs = KREALLOC(isp_devs, sizeof(struct isp_device) * nr_isp_devs,
-		GFP_KERNEL);
-	if (!isp_devs) {
-		dev_err(&pDev->dev, "Unable to allocate isp_devs\n");
-		return -ENOMEM;
+	for (i = 0; i < (int)ARRAY_SIZE(isp_of_ids); i++) {
+		if (isp_of_ids[i].compatible &&
+		    of_device_is_compatible(pDev->dev.of_node,
+					    isp_of_ids[i].compatible)) {
+			idx = i;
+			break;
+		}
 	}
-#endif
+	if (idx < 0 || idx >= ISP_DEV_NODE_NUM) {
+		dev_err(&pDev->dev, "isp node sem idx: %s\n",
+			pDev->dev.of_node->name);
+		return -EINVAL;
+	}
 
-	isp_dev = &(isp_devs[nr_isp_devs - 1]);
+	isp_dev = &isp_devs[idx];
 	isp_dev->dev = &pDev->dev;
 
 	/* iomap registers */
@@ -10432,8 +10443,8 @@ static signed int ISP_probe(struct platform_device *pDev)
 		return -ENOMEM;
 	}
 
-	pr_info("nr_isp_devs=%d, devnode(%s), map_addr=0x%lx\n",
-		nr_isp_devs, pDev->dev.of_node->name,
+	pr_info("nr_isp_devs=%d, idx=%d, devnode(%s), map_addr=0x%lx\n",
+		nr_isp_devs, idx, pDev->dev.of_node->name,
 		(unsigned long)isp_dev->regs);
 
 	/* get IRQ ID and request IRQ */
