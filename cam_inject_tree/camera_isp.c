@@ -11656,13 +11656,16 @@ static signed int __init ISP_Init(void)
 
 	isp_p2_dir = proc_mkdir("isp_p2", NULL);
 	if (!isp_p2_dir) {
-		LOG_NOTICE("fail to mkdir /proc/isp_p2\n");
-		return 0;
+		/* DIP_Init pode ter criado /proc/isp_p2 antes (initcall order).
+		 * NAO retornar: o loop de alocacao de pstRTBuf abaixo e essencial.
+		 */
+		LOG_NOTICE("fail to mkdir /proc/isp_p2 (already exists?) - continuing\n");
+	} else {
+		proc_entry = proc_create("isp_p2_dump", 0444, isp_p2_dir,
+					&isp_p2_dump_proc_fops);
+		proc_entry = proc_create("isp_p2_kedump", 0444, isp_p2_dir,
+					&isp_p2_ke_dump_proc_fops);
 	}
-	proc_entry = proc_create("isp_p2_dump", 0444, isp_p2_dir,
-				&isp_p2_dump_proc_fops);
-	proc_entry = proc_create("isp_p2_kedump", 0444, isp_p2_dir,
-				&isp_p2_ke_dump_proc_fops);
 	for (j = 0; j < ISP_IRQ_TYPE_AMOUNT; j++) {
 		switch (j) {
 		case ISP_IRQ_TYPE_INT_CAM_A_ST:
@@ -11713,6 +11716,8 @@ static signed int __init ISP_Init(void)
 			break;
 		}
 	}
+	pr_info("ISP_Init: pstRTBuf[0]=%pK [1]=%pK [3]=%pK [8]=%pK\n",
+		pstRTBuf[0], pstRTBuf[1], pstRTBuf[3], pstRTBuf[8]);
 
 
 	/* isr log */

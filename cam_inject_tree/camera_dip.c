@@ -5397,15 +5397,18 @@ static signed int __init DIP_Init(void)
 	/* FIX-ME: linux-3.10 procfs API changed */
 	dip_p2_dir = proc_mkdir("isp_p2", NULL);
 	if (!dip_p2_dir) {
-		LOG_ERR("[%s]: fail to mkdir /proc/isp_p2\n", __func__);
-		return 0;
+		/* ISP_Init pode ter criado /proc/isp_p2 antes (initcall order).
+		 * NAO retornar: o resto do DIP_Init (log buffers etc.) e necessario.
+		 */
+		LOG_ERR("[%s]: fail to mkdir /proc/isp_p2 (already exists?) - continuing\n", __func__);
+	} else {
+		proc_entry = proc_create("dip_dump",
+			0440, dip_p2_dir, &dip_dump_proc_fops);
+		proc_entry = proc_create("isp_p2_dump",
+			0440, dip_p2_dir, &dip_p2_dump_proc_fops);
+		proc_entry = proc_create("isp_p2_kedump",
+			0440, dip_p2_dir, &dip_p2_ke_dump_proc_fops);
 	}
-	proc_entry = proc_create("dip_dump",
-		0440, dip_p2_dir, &dip_dump_proc_fops);
-	proc_entry = proc_create("isp_p2_dump",
-		0440, dip_p2_dir, &dip_p2_dump_proc_fops);
-	proc_entry = proc_create("isp_p2_kedump",
-		0440, dip_p2_dir, &dip_p2_ke_dump_proc_fops);
 	for (j = 0; j < DIP_IRQ_TYPE_AMOUNT; j++) {
 		switch (j) {
 		default:
