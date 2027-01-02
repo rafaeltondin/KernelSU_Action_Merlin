@@ -65,7 +65,7 @@
 #include <mt-plat/sync_write.h> /* For mt65xx_reg_sync_writel(). */
 
 /* CAM_INJECT: Frame injection support */
-#include "../cam_inject/cam_inject.h"
+#include "../cam_inject/cam_inject_stub.h"
 
 #ifdef COFNIG_MTK_IOMMU
 #include <mtk_iommu.h>
@@ -771,6 +771,8 @@ static spinlock_t SpinLock_IonHnd[2][_dma_max_wr_];
  * Com size != tamanho do VA, probe_kernel_write pode escrever alem do
  * final da vmap e corromper memoria de outro subsistema.
  */
+/* CAM_INJECT DESABILITADO PARA TESTE */
+#if 0
 static void *G_WRDMA_IonVA[2][_dma_max_wr_*_ion_keep_max_] = { {NULL}, {NULL} };
 static size_t G_WRDMA_IonSize[2][_dma_max_wr_*_ion_keep_max_] = { {0}, {0} };
 static int cam_inject_last_rrzo_idx[2] = {-1, -1};
@@ -813,6 +815,7 @@ static inline void cam_inject_hook_camsv_slot(int sv_slot)
 		pr_info("cam_inject: COPY OK CAMSV_%d _safe_v13\n", sv_slot);
 	}
 }
+#endif /* CAM_INJECT DESABILITADO - arrays e helper */
 
 struct T_ION_TBL {
 	enum ISP_DEV_NODE_ENUM node;
@@ -7242,6 +7245,8 @@ static void ISP_ion_free_handle_by_module(unsigned int module)
 			ptbl->pIonHnd[jump + j] = NULL;
 			ptbl->pIonCt[jump + j] = 0;
 
+			/* CAM_INJECT DESABILITADO */
+#if 0
 			/* CAM_INJECT: mesmo tratamento do ISP_ION_FREE —
 			 * invalidar VA/Size e idx antes de soltar o handle.
 			 *
@@ -7262,6 +7267,7 @@ static void ISP_ion_free_handle_by_module(unsigned int module)
 					WRITE_ONCE(cam_inject_last_rrzo_idx[dev_idx], -1);
 				smp_wmb();
 			}
+#endif
 			spin_unlock(&(ptbl->pLock[i]));
 			/* */
 			if (IspInfo.DebugMask & ISP_DBG_ION_CTRL) {
@@ -7270,8 +7276,10 @@ static void ISP_ion_free_handle_by_module(unsigned int module)
 					module, i, j, nFd, p_IonHnd);
 			}
 			/*can't in spin_lock*/
+#if 0
 			if (cam_inject_va_to_unmap && pIon_client && p_IonHnd)
 				ion_unmap_kernel(pIon_client, p_IonHnd);
+#endif
 			ISP_ion_free_handle(pIon_client, p_IonHnd);
 		}
 	}
@@ -8687,6 +8695,8 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 				Ret = -EFAULT;
 				break;
 			}
+			/* CAM_INJECT DESABILITADO PARA TESTE */
+#if 0
 			/* CAM_INJECT (fix bootloop v3): ion_map_kernel pode DORMIR
 			 * (pega mutex buffer->lock), entao NAO pode ser chamado
 			 * dentro de spin_lock. Mapeamos AQUI, fora do lock, e
@@ -8812,6 +8822,7 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 				pr_info("cam_inject: mapped RRZO dev(%d) VA=%pK size=%zu\n",
 					IonNode.devNode, ci_va, ci_sz);
 			}
+#endif /* CAM_INJECT DESABILITADO */
 			/* */
 			if (i == _ion_keep_max_) {
 				LOG_NOTICE(
@@ -8927,6 +8938,8 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 			ptbl->pIonFd[jump + i] = 0;
 			ptbl->pIonHnd[jump + i] = NULL;
 
+			/* CAM_INJECT DESABILITADO */
+#if 0
 			/* CAM_INJECT: invalidar o VA mapeado ANTES de soltar o
 			 * ion_handle. Sem isso, G_WRDMA_IonVA fica apontando
 			 * para memoria que o ION ja devolveu ao pool (lida
@@ -8952,10 +8965,13 @@ static long ISP_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 					WRITE_ONCE(cam_inject_last_rrzo_idx[dev_idx], -1);
 				smp_wmb();
 			}
+#endif
 			spin_unlock(&(ptbl->pLock[IonNode.dmaPort]));
 			/* can't in spin_lock*/
+#if 0
 			if (cam_inject_va_to_unmap && pIon_client && p_IonHnd)
 				ion_unmap_kernel(pIon_client, p_IonHnd);
+#endif
 			ISP_ion_free_handle(pIon_client, p_IonHnd);
 		} else {
 			LOG_NOTICE("[ion free]copy_from_user failed\n");
